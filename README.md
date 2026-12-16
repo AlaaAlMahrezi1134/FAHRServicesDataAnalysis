@@ -1,23 +1,42 @@
 # Predicting Service-Request Resolution Times in the UAE FAHR Customer Happiness System
 
----
+![Status](https://img.shields.io/badge/Status-Work%20in%20Progress-amber)
+![Python](https://img.shields.io/badge/Python-3.11%2B-blue)
+![Code License](https://img.shields.io/badge/Code%20License-MIT-green)
 
-## Overview
 
-Public-sector service desks handle diverse request types whose resolution times span from minutes to weeks. Prior ticketing studies frequently rely on random train/test splits and static service-level agreements (SLAs), introducing look-ahead bias and ignoring service-specific complexity.
-
-This project investigates **creation-time prediction** of service-request resolution duration and relative delay risk in the **UAE Federal Authority for Government Human Resources (FAHR)** Customer Happiness System using strictly chronological validation, causal queue-load reconstruction, and UAE business-calendar modeling.
-
----
-
-## Research Questions
-
-1. **RQ1 — Continuous Resolution Duration:** Can a tuned Random Forest regressor predict individual request resolution time (in days) at submission more accurately than Per-Service Median and Log-Linear Ridge baselines?
-2. **RQ2 — Calendar, Workload & Working-Day Effects:** How do UAE calendar features (day of week, month, UAE public holidays, Ramadan) and leak-free team queue load impact resolution performance, and how do wall-clock Calendar Days compare with UAE Working Days?
-3. **RQ3 — Early Delay Risk Classification:** Can a CatBoost classifier accurately flag service-specific delayed requests (exceeding each service's training-set $Q_3$ duration) at the time of submission without target leakage?
+> **Note:** This repository is actively maintained as part of an ongoing research project. Core data ingestion, feature engineering, and modeling pipelines are available in `main.ipynb`, while final documentation and code refactoring are in progress.
 
 ---
 
-## Data License & Acknowledgments
+## Project Overview
 
-Data is sourced from the **UAE Federal Authority for Government Human Resources (FAHR)** Open Data Portal and used in accordance with the **UAE FAHR Open Data Policy**.
+This project investigates creation-time prediction of service-request resolution duration and early delay risk in the **UAE Federal Authority for Government Human Resources (FAHR)** Customer Happiness System. Using strictly chronological validation (`Aug 2024 – Feb 2026` training vs. `Mar – Aug 2026` held-out testing), the pipeline evaluates:
+
+1. **RQ1 — Continuous Duration Prediction:** Estimating request resolution time (in days) at submission using log-transformed regression models and historical baselines.
+2. **RQ2 — Calendar & Workload Effects:** Measuring the impact of UAE public holidays, Ramadan, weekends, and real-time team queue congestion across Calendar Days vs. UAE Working Days.
+3. **RQ3 — Early Delay Risk Classification:** Detecting service-specific delayed requests (exceeding each service's training-set $Q_3$ duration) at ticket creation without target leakage.
+
+---
+
+## Data Source, Policy & Licensing
+
+* **Dataset Source:** [UAE FAHR Open Data Portal — Resolved Cases Reports](https://www.fahr.gov.ae/en/opendata/studies-and-statistic/statistics/) (`46,345` raw records across 25 monthly `.xlsx` files cleaned to `27,836` valid requests across `32` services, `11` teams, and `4` channels).
+* **Service Catalog:** [UAE FAHR Services Directory](https://www.fahr.gov.ae/en/services/)
+* **Data Usage Policy:** Governed by the [UAE FAHR Open Data Usage Policy](https://www.fahr.gov.ae/en/opendata/open-data-usage-policy/), permitting public research and technical reuse with attribution to FAHR.
+* **Code License:** Source code and notebooks are licensed under the **MIT License** (see [`LICENSE`](LICENSE)).
+
+---
+
+## Repository Structure
+
+```text
+FAHRServicesDataAnalysis/
+├── data/
+│   ├── raw/                        # Monthly FAHR Excel reports (.xlsx)
+│   └── processed/
+│       └── fahr_cleaned_data.csv   # Cleaned dataset exported after Section 3
+├── main.ipynb                      # End-to-end ingestion, EDA, feature engineering & modeling
+├── requirements.txt                # Required Python packages
+├── LICENSE                         # MIT License
+└── README.md

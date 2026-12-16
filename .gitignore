@@ -183,3 +183,7 @@ cython_debug/
 # Ignore Excel and spreadsheet temporary lock files
 ~$*.xlsx
 .~lock.*.csv
+.ipynb_checkpoints/
+catboost_info/
+__pycache__/
+*.pyc
