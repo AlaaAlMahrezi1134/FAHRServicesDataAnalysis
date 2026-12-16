@@ -2,10 +2,8 @@
 
 ![Status](https://img.shields.io/badge/Status-Work%20in%20Progress-amber)
 ![Python](https://img.shields.io/badge/Python-3.11%2B-blue)
-![Code License](https://img.shields.io/badge/Code%20License-MIT-green)
 
-
-> **Note:** This repository is actively maintained as part of an ongoing research project. Core data ingestion, feature engineering, and modeling pipelines are available in `main.ipynb`, while final documentation and code refactoring are in progress.
+> **Note:** This repository is actively maintained as part of an ongoing research project. Core data ingestion, feature engineering, and modeling pipelines are available in `main.ipynb`, while final manuscript preparation and code refactoring are in progress.
 
 ---
 
@@ -19,12 +17,12 @@ This project investigates creation-time prediction of service-request resolution
 
 ---
 
-## Data Source, Policy & Licensing
+## Data Source, Policy & Rights
 
 * **Dataset Source:** [UAE FAHR Open Data Portal — Resolved Cases Reports](https://www.fahr.gov.ae/en/opendata/studies-and-statistic/statistics/) (`46,345` raw records across 25 monthly `.xlsx` files cleaned to `27,836` valid requests across `32` services, `11` teams, and `4` channels).
 * **Service Catalog:** [UAE FAHR Services Directory](https://www.fahr.gov.ae/en/services/)
 * **Data Usage Policy:** Governed by the [UAE FAHR Open Data Usage Policy](https://www.fahr.gov.ae/en/opendata/open-data-usage-policy/), permitting public research and technical reuse with attribution to FAHR.
-* **Code License:** Source code and notebooks are licensed under the **MIT License** (see [`LICENSE`](LICENSE)).
+* **Code Copyright:** © 2026 Alaa Abdullah Ali Al-Mahrezi. All rights reserved pending peer-reviewed publication; shared publicly for academic review and verification.
 
 ---
 
@@ -38,5 +36,20 @@ FAHRServicesDataAnalysis/
 │       └── fahr_cleaned_data.csv   # Cleaned dataset exported after Section 3
 ├── main.ipynb                      # End-to-end ingestion, EDA, feature engineering & modeling
 ├── requirements.txt                # Required Python packages
-├── LICENSE                         # MIT License
 └── README.md
+```
+
+---
+
+## How to Run
+
+1. **Clone the repository and install dependencies:**
+   ```bash
+   git clone https://github.com/AlaaAlMahrezi1134/FAHRServicesDataAnalysis.git
+   cd FAHRServicesDataAnalysis
+   pip install -r requirements.txt
+   ```
+
+2. **Open `main.ipynb` in Jupyter Notebook or VS Code:**
+   * **Quick Start:** If `data/processed/fahr_cleaned_data.csv` is present, you can begin directly from **Section 4 (EDA)** using the built-in checkpoint loader.
+   * **Full Pipeline:** Place the 25 monthly FAHR `.xlsx` files inside `data/raw/` and run **Sections 1–8** sequentially from top to bottom.
