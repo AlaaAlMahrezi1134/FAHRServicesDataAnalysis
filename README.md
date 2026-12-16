@@ -22,7 +22,7 @@ This project investigates creation-time prediction of service-request resolution
 * **Dataset Source:** [UAE FAHR Open Data Portal — Resolved Cases Reports](https://www.fahr.gov.ae/en/opendata/studies-and-statistic/statistics/) (`46,345` raw records across 25 monthly `.xlsx` files cleaned to `27,836` valid requests across `32` services, `11` teams, and `4` channels).
 * **Service Catalog:** [UAE FAHR Services Directory](https://www.fahr.gov.ae/en/services/)
 * **Data Usage Policy:** Governed by the [UAE FAHR Open Data Usage Policy](https://www.fahr.gov.ae/en/opendata/open-data-usage-policy/), permitting public research and technical reuse with attribution to FAHR.
-* **Code Copyright:** © 2026 Alaa Abdullah Ali Al-Mahrezi. All rights reserved pending peer-reviewed publication; shared publicly for academic review and verification.
+* **Code Copyright:** © 2026 AlaaAlMahrezi1134. All rights reserved pending peer-reviewed publication; shared publicly for academic review and verification.
 
 ---
 
