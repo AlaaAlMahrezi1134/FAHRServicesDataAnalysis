@@ -1,0 +1,459 @@
+\documentclass[preprint,12pt]{elsarticle}
+
+\usepackage{amssymb}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{url}
+
+\journal{Government Information Quarterly}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{Predicting Service Request Resolution Times and Delays in the UAE Federal Authority for Government Human Resources Customer Happiness System\tnoteref{t1}}
+\tnotetext[t1]{Prepared for submission to: Government Information Quarterly.}
+
+\author[1]{Alaa Al Mahrezi\corref{cor1}}
+\ead{s113481@student.squ.edu.om}
+\cortext[cor1]{Corresponding author.}
+
+\affiliation[1]{organization={Department of Computer Science, College of Science, Sultan Qaboos University},
+            city={Muscat},
+            country={Oman}}
+
+\begin{abstract}
+Government customer support systems process diverse service requests whose resolution times range from hours to weeks, making turnaround prediction difficult at submission. Prior ticket prediction studies focus mainly on corporate IT helpdesks, rely on free text or fixed deadlines, and use random splits. Even when day-of-week inputs appear, studies rarely examine public-sector human resources services with category-specific baselines, working-hour clocks, or past-only queue workload. This study investigated resolution time prediction and relative delay detection on 27,836 valid resolved requests (from 46,345 raw records) in the UAE Federal Authority for Government Human Resources (FAHR) Customer Happiness System. Using a chronological split (20,605 training records; 7,231 held-out test records, March to August 2026) and 5-fold expanding-window cross-validation, this study evaluated $\log(1+\text{days})$ regression (RQ1), UAE calendar regimes across calendar-day, working-day, and working-hour clocks with queue-workload ablation (RQ2), and delay classification using training-only per-service 75th-percentile (Q3) thresholds (RQ3). On the test set, Ridge Log-Linear regression ($\alpha=0.1$) achieves the lowest MAE (2.7891 days), outperforming tuned Random Forest (2.9070 days), Per-Service Median (2.9837 days), and Global Median baselines (3.0873 days). Working-time clocks show that raw timing penalties largely reflect closed-office waiting, while past-only team workload drives the main out-of-sample gain. During the March 2026 surge, delay prevalence reaches 40.71\%; CatBoost beats the Majority-Class baseline (ROC-AUC 0.7033, PR-AUC 0.5730), with $t=0.50$ leading on Balanced Accuracy (0.6560 vs.\ 0.6336) and $t=0.29$ leading on F1 (0.6339 vs.\ 0.5980). These results provide public-sector teams with realistic expectations, interpretable baselines, and honest delay monitoring under workload shifts.
+\end{abstract}
+
+\begin{highlights}
+\item Chronological split and fold-safe Q3 thresholds prevent temporal leakage.
+\item Ridge Log-Linear regression beats Random Forest on held-out test MAE (2.79 days).
+\item Working-time clocks separate closed-office waiting from active processing.
+\item Past-only queue workload is the primary driver of out-of-sample gains.
+\item March 2026 surge shifts test delay prevalence from 25.01\% to 40.71\%.
+\end{highlights}
+
+\begin{keyword}
+e-government \sep IT service management \sep queue workload \sep temporal drift \sep UAE public sector \sep time-series cross-validation
+\end{keyword}
+
+\end{frontmatter}
+
+\section{Introduction}
+\label{sec:intro}
+
+Digital government portals handle a wide range of public-sector service requests, from routine technical support inquiries to complex administrative and human resources evaluations. When resolution times span from a few hours to several weeks, citizens and internal agencies face uncertainty over expected turnaround, and service managers struggle to allocate teams or intervene before bottlenecks worsen. In the United Arab Emirates, the Federal Authority for Government Human Resources (FAHR) operates the Customer Happiness System to process public-sector HR and technical support requests. Although the current public service portal groups its offerings into 10 top-level services across three main categories (Federal Gov Employee, Federal Entity, and Business Services) \cite{fahr2026services}, the 25 monthly resolved-cases reports analyzed in this study (46,345 raw records yielding 27,836 valid requests) \cite{fahr2026reports} contain 32 distinct service labels (reflecting sub-services and legacy or low-frequency entries), 11 logged resolving team labels, and 4 submission channels (Portal, Smart App, Call Center, and Chatbot). Resolution duration is strongly right-skewed: half of all requests finish within 1.19 calendar days, yet the mean reaches 7.11 calendar days and extreme cases exceed 776 days. Predicting expected duration and flagging potential delays at submission time would help managers prioritize high-risk queues and set realistic expectations for service users.
+
+Machine learning has been widely applied to support ticket systems in corporate IT and commercial environments \cite{yildiz2022it,tong2024performance,zuev2018machine,haw2022improving}. Even in the public sector, existing studies focus either on text-based classification of government consumer complaints \cite{chen2018study} or on multi-department routing paths in municipal complaint logs \cite{zhang2025inter}, rather than single-submission duration prediction and delay triage in federal human resources portals. Consequently, four practical gaps remain. First, most resolution-time benchmarks focus on private IT, telecom, or retail helpdesks rather than heterogeneous government HR services, where a single global benchmark hides wide differences across service categories. Second, while some studies include raw day-of-week or day-off indicators \cite{yildiz2022it,zuev2018machine}, they rarely compare standard calendar days against official working days and federal working hours (including weekends, public holidays, and Ramadan) to test whether timing penalties reflect actual processing slowdowns or closed-office waiting time. Third, many ticket analytics studies rely on unstructured free-text descriptions \cite{paramesh2018classifying,revina2020it,alhawari2021machine,chen2018study}, which are absent from privacy-sanitized government open data, creating a need for operational predictors such as past-only open team queue workload. Fourth, prior evaluations frequently use random train/test splits or fixed commercial service-level deadlines rather than chronological validation, strong per-service baselines, and relative delay thresholds that remain valid under temporal drift.
+
+The objective of this study is to evaluate whether supervised machine learning models, enriched with UAE calendar regimes and past-only team queue workload, can accurately predict continuous resolution times and detect relative service delays at submission time in the UAE FAHR Customer Happiness System under strict chronological validation. To address this objective, the analysis examines three research questions: (RQ1) how do OLS Log-Linear, Ridge Log-Linear ($\alpha=0.1$), and tuned Random Forest regressors compare against Global Median and Per-Service Median baselines on held-out future requests; (RQ2) how do submission timing and UAE calendar regimes behave across calendar-day, working-day, and federal working-hour clocks, and which feature groups drive out-of-sample gains; and (RQ3) can a CatBoost classifier detect requests exceeding training-only per-service 75th-percentile (Q3) thresholds better than a Majority-Class baseline under temporal drift.
+
+This paper makes four checkable contributions:
+\begin{itemize}
+    \item It provides a reproducible, chronologically validated benchmark on 27,836 valid FAHR service requests (20,605 training records before March 2026; 7,231 held-out test records from March to August 2026) using 5-fold expanding-window time-series cross-validation and training-only target thresholds.
+    \item It shows that a simple Ridge Log-Linear regression model ($\alpha=0.1$) on $\log(1+\text{days})$ achieves the lowest held-out test MAE (2.7891 days), outperforming tuned Random Forest (2.9070 days), Per-Service Median (2.9837 days), and Global Median (3.0873 days) baselines.
+    \item It decomposes submission-timing effects across three time clocks (calendar days, UAE working days, and federal working hours) and demonstrates through feature ablation that past-only open team workload accounts for the primary out-of-sample predictive improvement rather than day-of-week alone.
+    \item It evaluates relative delay classification (Q3) under the March 2026 operational surge, documenting how delay prevalence shifts from 25.01\% in training to 40.71\% in test data and comparing default ($t=0.50$) versus cross-validation-calibrated ($t=0.29$) CatBoost thresholds with imbalance-aware metrics (F1, Balanced Accuracy, ROC-AUC, and PR-AUC).
+\end{itemize}
+
+The remainder of this paper is organized as follows. Section~\ref{sec:related} reviews related work grouped by research approach and positions this study against existing benchmarks. Section~\ref{sec:data} describes the FAHR dataset, cleaning steps, and exploratory findings. Section~\ref{sec:methodology} presents the methodology, feature engineering, validation design, and hyperparameter tuning. Section~\ref{sec:exp_setup} details the experimental setup and evaluation metrics. Section~\ref{sec:results} reports the empirical results for RQ1 to RQ3. Section 7 interprets the findings, analyzes errors, and discusses limitations. Section 8 concludes with practical implications and directions for future work.
+
+\section{Related Work}
+\label{sec:related}
+
+Prior research on support ticket and service request analytics can be grouped into three main approaches: resolution time and service-level agreement (SLA) breach prediction, ticket classification using natural language processing (NLP), and public-sector service analytics. Table~\ref{tab:related_work} summarizes twelve representative studies across these three lines of work.
+
+\subsection{Resolution Time and SLA Breach Prediction}
+\label{subsec:rw_reg}
+
+A substantial body of work applies supervised regression or gradient-boosted classification to estimate ticket completion times or flag deadline breaches in corporate IT and commercial service desks. Yildiz et al.\ \cite{yildiz2022it} evaluated linear regression, support vector regression, decision trees, and Random Forest models on 16,970 IT support tickets across different customer companies, including raw day-of-week (1 to 7) as an input feature. Similarly, Tong-Ern et al.\ \cite{tong2024performance} compared decision trees, Random Forest, and XGBoost regressors on 141,712 records from the UCI Event Log dataset to predict incident resolution duration. Focusing on deadline risk, Zuev et al.\ \cite{zuev2018machine} engineered creation-time and day-of-week indicators (including a day-off flag) to train gradient-boosted decision trees for binary SLA-breach prediction on incident data from a fast-food restaurant chain. In a telecommunications setting, Haw et al.\ \cite{haw2022improving} combined entropy-based feature selection, extremity classification, and Random Forest regression on approximately 80,000 CRM tickets in Malaysia. Beyond IT helpdesks, Mamedov et al.\ \cite{mamedov2021building} analyzed 651,922 open-source JIRA defect reports across 20 projects (validated on 107,532 client bug reports) using Random Forest, CatBoost, logistic regression, bagging, and multi-label classification, explicitly dropping post-creation fields such as resolution status and comment timestamps that are unavailable when a ticket is first submitted.
+
+\textit{Limitation.} These studies operate in private IT, retail, telecom, or software bug-tracking environments rather than heterogeneous public-sector human resources systems. Even when day-of-week flags appear or post-creation attributes are carefully excluded, they do not separate calendar time from official working-day and working-hour clocks, do not evaluate per-service relative delay thresholds alongside strong per-service median baselines, and rarely isolate past-only open team queue workload under chronological evaluation.
+
+\subsection{Ticket Classification and Natural Language Processing}
+\label{subsec:rw_nlp}
+
+A second line of work focuses on classifying unstructured ticket descriptions to automate routing or complexity assessment. Paramesh et al.\ \cite{paramesh2018classifying} applied TF-IDF vectorization with bagging, boosting, and voting ensembles to categorize 10,742 enterprise IT infrastructure tickets across 18 classes. Revina et al.\ \cite{revina2020it} compared TF-IDF against linguistic features across k-nearest neighbors, decision trees, Na\"ive Bayes, and SVM classifiers to assess ITIL change-management ticket complexity on two enterprise datasets (28,243 and 4,684 tickets). At a university helpdesk, Al-Hawari and Barham \cite{alhawari2021machine} combined text preprocessing, Lovins stemming, TF-IDF, and a linear SVM to assign 1,254 support tickets across 13 subservices. Synthesizing this broader area, Fuchs et al.\ \cite{fuchs2022improving} reviewed 41 peer-reviewed studies on support ticket automation, covering classification, escalation prediction, and sentiment analysis.
+
+\textit{Limitation.} These approaches depend on unstructured ticket text, which is typically redacted from privacy-sanitized government open data, and they target routing labels or qualitative complexity rather than continuous resolution duration or relative delay prediction at submission time.
+
+\subsection{Public-Sector Service Analytics}
+\label{subsec:rw_public}
+
+Fewer studies apply machine learning directly to government service requests. Zhang et al.\ \cite{zhang2025inter} proposed a multi-task Transformer-LSTM model on 88,000 public service complaint records from Shenzhen neighborhoods to predict multi-department routing sequences, per-department durations, and total processing time. In consumer protection, Chen et al.\ \cite{chen2018study} applied Na\"ive Bayes, SVM, and LDA topic modeling to classify approximately 46,000 government consumer complaints submitted through online and telephone channels. For municipal 311 requests, Hashemi \cite{hashemi2022automatic} standardized non-emergency service categories across Cincinnati and San Diego and trained an LSTM recurrent neural network on citizen-provided descriptions to automate categorization, highlighting frequent label inconsistencies in public-sector records.
+
+\textit{Limitation.} Public-sector text classification studies do not estimate numerical turnaround time, while multi-department routing architectures rely on granular internal handoff logs that are unavailable in single-submission open datasets. None of these studies compares standard calendar days against federal working-hour clocks or tests whether simple additive models rival tree ensembles under chronological drift.
+
+\begin{table}[H]
+\centering
+\caption{Summary of related work grouped by research approach.}
+\label{tab:related_work}
+\renewcommand{\arraystretch}{1.18}
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\textwidth}{!}{%
+\scriptsize
+\begin{tabular}{@{}
+  >{\raggedright\arraybackslash}p{0.17\textwidth}
+  >{\raggedright\arraybackslash}p{0.13\textwidth}
+  >{\raggedright\arraybackslash}p{0.15\textwidth}
+  >{\raggedright\arraybackslash}p{0.14\textwidth}
+  >{\raggedright\arraybackslash}p{0.18\textwidth}
+  >{\raggedright\arraybackslash}p{0.19\textwidth}
+@{}}
+\toprule
+\textbf{Study} & \textbf{Domain} & \textbf{Dataset Size} & \textbf{Task} & \textbf{Method} & \textbf{Limitation / Gap Addressed} \\
+\midrule
+Yildiz et al.\ \cite{yildiz2022it} & Corporate IT & 16,970 tickets & Duration regression & Linear, SVR, CART, RF & No working-hour clocks or queue \\
+Tong-Ern et al.\ \cite{tong2024performance} & Corporate IT & 141,712 records & Duration regression & Decision Tree, RF, XGBoost & No per-service baselines or clocks \\
+Zuev et al.\ \cite{zuev2018machine} & Retail ITSM & Not reported & SLA breach (binary) & Gradient Boosting Trees & Fixed SLA only; no Q3 delay \\
+Haw et al.\ \cite{haw2022improving} & Telecom CRM & $\sim$80,000 tickets & Duration regression & Entropy selection, RF & No working-hour clocks or queue \\
+Mamedov et al.\ \cite{mamedov2021building} & Software bugs & 651,922 defects & Resolution classif. & RF, CatBoost, Logistic & Bug trackers only; no clocks \\
+\midrule
+Paramesh et al.\ \cite{paramesh2018classifying} & Corporate IT & 10,742 tickets & Text classification & TF-IDF ensembles & Text only; no duration \\
+Revina et al.\ \cite{revina2020it} & Enterprise ITIL & 28,243 \& 4,684 tickets & Complexity classif. & TF-IDF, kNN, SVM, NB & Text only; no duration \\
+Al-Hawari \& Barham \cite{alhawari2021machine} & University IT & 1,254 tickets & Text routing & TF-IDF, linear SVM & Text only; no duration \\
+Fuchs et al.\ \cite{fuchs2022improving} & Support IT & 41 papers & Literature review & Survey synthesis & No empirical benchmark \\
+\midrule
+Zhang et al.\ \cite{zhang2025inter} & Government & 88,000 complaints & Routing and duration & Transformer-LSTM & Needs routing logs \\
+Chen et al.\ \cite{chen2018study} & Government & $\sim$46,000 complaints & Text classification & Naive Bayes, SVM, LDA & Text only; no duration \\
+Hashemi \cite{hashemi2022automatic} & Government (311) & 200,000 samples & Text classification & LSTM neural network & Text only; no duration \\
+\midrule
+\textbf{This study} & \textbf{Government HR} & \textbf{27,836 requests} & \textbf{Duration and delay} & \textbf{OLS, Ridge, RF, CatBoost} & \textbf{Addresses gaps: chrono.\ split, clocks, queue} \\
+\bottomrule
+\end{tabular}%
+}
+\par\vspace{3pt}
+{\raggedright\scriptsize\textit{Note:} RF = Random Forest; SVR = support vector regression; CART = classification and regression tree; kNN = k-nearest neighbors; SVM = support vector machine; NB = Naive Bayes; LDA = latent Dirichlet allocation; LSTM = long short-term memory.\par}
+\end{table}
+
+\subsection{Positioning This Study}
+\label{subsec:rw_pos}
+
+Placed against Table~\ref{tab:related_work}, this study bridges corporate IT resolution-time benchmarks and public-sector service analytics using privacy-sanitized, single-submission tabular data from the UAE FAHR Customer Happiness System. Unlike text-based classification studies \cite{paramesh2018classifying,revina2020it,alhawari2021machine,chen2018study,hashemi2022automatic} or routing-sequence models \cite{zhang2025inter}, all predictors are strictly known at ticket creation from structured metadata, UAE calendar indicators, and past-only team queue workload, echoing the submission-time feature discipline emphasized by Mamedov et al.\ \cite{mamedov2021building}. Unlike prior IT and commercial SLA benchmarks \cite{yildiz2022it,tong2024performance,zuev2018machine,haw2022improving}, this work evaluates log-transformed regression models (OLS Log-Linear, Ridge Log-Linear, and tuned Random Forest) against Global Median and Per-Service Median baselines under chronological validation, decomposes timing effects across calendar-day, working-day, and federal working-hour clocks, and classifies relative service delays with CatBoost against a Majority-Class baseline using training-only per-service Q3 thresholds.
+
+\section{Data}
+\label{sec:data}
+
+\subsection{Source, Licensing, Collection, and Ethics}
+\label{subsec:data_source}
+
+This study used 25 monthly resolved-cases reports from the UAE Federal Authority for Government Human Resources (FAHR) Open Data Portal \cite{fahr2026reports}. Rather than using an API or automated scraping, the 25 monthly Excel workbooks (\texttt{.xlsx}) were manually downloaded from the portal (accessed October 21, 2026). Data collection stopped at August 2026 because the project began in September 2026, when August 2026 was the latest published report; subsequent monthly releases (such as September to November 2026) became available after the snapshot was locked and are outside this study's scope. Each workbook contains a standardized sheet (\texttt{Data Set EN}) with six core operational fields: sequential row number (\texttt{Sr.\#}), \texttt{Service}, \texttt{Team}, \texttt{Channel}, \texttt{Created On}, and \texttt{Actual Case Resolve Date}. A \texttt{Source\_File} column was appended during ingestion to preserve file-level provenance. Because the records are publicly released, anonymized operational logs governed by the FAHR Open Data Usage Policy \cite{fahr2026policy}, which permits free public access, reuse, analysis, and academic publication with proper attribution, and contain no personal names, citizen identifiers, emails, contact details, or free-text ticket descriptions, no additional ethical approval or de-identification was required.
+
+\subsection{Cleaning, Integrity Audits, Outliers, and Transformations}
+\label{subsec:data_cleaning}
+
+Merging all 25 monthly files produced 46,345 raw rows (covering August 2024 to August 2026 reporting files). Missing-value auditing identified 18,509 rows (39.94\%) lacking \texttt{Service}, \texttt{Created On}, and \texttt{Actual Case Resolve Date}: 1,014 completely blank rows (2.19\%), 15,626 trailing Excel index rows containing only \texttt{Sr.\#} (33.72\%), and 1,869 formatting rows containing zero placeholders in \texttt{Team} and \texttt{Channel} with missing dates (4.03\%). Because these were Excel formatting artifacts rather than valid service requests, all 18,509 rows were removed, yielding 27,836 valid resolved requests (60.06\% of raw rows) with zero missing values across all six core columns. Column types were standardized by casting \texttt{Sr.\#} to integer and explicitly parsing timestamps as datetime objects, and records were sorted chronologically by creation timestamp (with resolution timestamp as tie-breaker).
+
+Three integrity audits were conducted prior to modeling. First, checking exact duplicates across \texttt{Service}, \texttt{Team}, \texttt{Channel}, \texttt{Created On}, and \texttt{Actual Case Resolve Date} identified only 4 extra rows (0.014\% of valid requests), all on consecutive \texttt{Sr.\#} entries prior to March 2026; without a unique ticket identifier, all 27,836 rows were retained to avoid discarding legitimate batched submissions. Second, all durations were strictly positive (0 negative and 0 zero values), and 100.00\% of creation and resolution timestamps preserved non-midnight time-of-day precision. Third, 219 valid requests (0.79\% of the full dataset; 1.06\% of training data) were created before August 2024 (2023-01-30 to 2024-07-31, including 154 from July 2024) and resolved during the reporting window. These carry-over cases occurred predominantly in \textit{Supporting Customers in Using Bayanati Systems} (163) and \textit{Legal Advice} (46) and exhibited longer durations (median 29.80 days; mean 106.26 days; maximum 776.55 days) than in-window tickets created from August 2024 onward (27,617 rows; median 1.15 days; mean 6.32 days). They were retained so early open team queue counts remain accurate.
+
+No extreme duration outliers were removed from either the training or held-out test sets. Long-running requests represent genuine administrative backlogs rather than sensor or entry errors, and trimming them from evaluation would artificially deflate error metrics and misrepresent real operational tail risk. Instead, the continuous target \texttt{Resolution\_Days} (computed as elapsed fractional calendar days between \texttt{Created On} and \texttt{Actual Case Resolve Date}) was transformed using $\log(1 + \text{days})$ during regression modeling to stabilize variance and reduce the influence of extreme right-tail values, with predictions back-transformed to days for reporting.
+
+\subsection{Target Variables, Class Balance, and Exploratory Profile}
+\label{subsec:data_eda}
+
+To prevent future-to-past leakage, the dataset was partitioned chronologically at 2026-03-01 before any target-linked exploratory analysis. The training set (\texttt{train\_data}) contains 20,605 requests (74.02\%, created 2023-01-30 to 2026-02-27), and the held-out test set (\texttt{test\_data}) contains the final six months (7,231 requests, 25.98\%, created 2026-03-01 to 2026-08-31), with zero timestamp overlap and zero unseen categories across \texttt{Service}, \texttt{Team}, and \texttt{Channel}.
+
+Two targets are evaluated. The continuous target for RQ1 and RQ2 is \texttt{Resolution\_Days}. On \texttt{train\_data}, resolution time is strongly right-skewed (skewness $= 9.2306$): 7,017 requests (34.05\%) close on the same calendar day, the median is 1.0819 days (Q1 $= 0.0726$, Q3 $= 5.8458$), the mean is 8.3594 days (SD $= 34.0984$), the 95th percentile is 22.1268 days, and the maximum reaches 776.5466 days. As shown in Fig.~\ref{fig:target_dist}, applying $\log(1 + \text{days})$ reduces skewness from 9.2306 to 1.3429, directly motivating log-scale regression and median-based baselines. The binary target for RQ3 is \texttt{Relative\_Delay}, set to 1 when a request exceeds its service's training-only 75th-percentile (Q3) duration threshold and 0 otherwise. Under this definition, the training set exhibits approximately 25.01\% delayed and 74.99\% on-time requests; under the March 2026 operational surge, delay prevalence in the held-out test set shifts upward to 40.71\% (2,944 delayed vs.\ 4,287 on-time requests), motivating imbalance-aware classification metrics and threshold analysis.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig01_train_target_distribution}
+\caption{Distribution of resolution duration on \texttt{train\_data} ($n = 20,605$) before and after the $\log(1 + \text{days})$ transformation. Raw calendar days (left) exhibit severe right-skewness (9.23), whereas the transformed scale (right) compresses the tail (skewness 1.34) and motivates log-scale regression.}
+\label{fig:target_dist}
+\end{figure}
+
+Across \texttt{train\_data}, the dataset covers 32 distinct service labels, 11 team labels, and 4 submission channels. Non-parametric Kruskal--Wallis tests indicate statistically significant differences in \texttt{Resolution\_Days} across all three categorical attributes, with \texttt{Service} explaining the largest share of variance ($H = 6634.06$, $p < 10^{-300}$, $\epsilon^2 = 0.3220$), followed by \texttt{Team} ($H = 2066.09$, $p < 10^{-300}$, $\epsilon^2 = 0.1003$) and \texttt{Channel} ($H = 1274.46$, $p = 5.12 \times 10^{-276}$, $\epsilon^2 = 0.0619$). Across channels, Smart App (median 1.321 days, IQR 4.427) and Portal (18,635 requests; median 1.223 days, IQR 5.885) take longer than Chatbot (44 requests; median 0.988 days) and Call Center (930 requests; median 0.005 days, IQR 0.065). Among the four largest teams, medians range from 0.139 days for \textit{Job Descriptions Review} (1,692) and 0.762 days for \textit{Awareness and Training} (4,257) to 1.948 days for \textit{Supporting Customers in Using Bayanati Systems} (11,915) and 3.855 days for \textit{Legal Advice} (2,687), while the remaining seven teams contain only 1 to 23 requests each. This strong service-level heterogeneity justifies both the Per-Service Median baseline (RQ1) and per-service Q3 delay thresholds (RQ3). Extended train-only exploratory plots (service volume, team/channel volume, monthly trends, day-of-week and hourly distributions, Spearman correlations, and delay balance) are provided in the project repository (\texttt{fig02} to \texttt{fig09}).
+
+\section{Methodology}
+\label{sec:methodology}
+
+\subsection{Overall Workflow and Anti-Leakage Design}
+\label{subsec:meth_pipeline}
+
+The modeling pipeline was organized into five sequential stages across reproducible notebooks: (1) ingestion, cleaning, and integrity auditing of the 25 monthly FAHR reports; (2) chronological train/test partitioning locked at 2026-03-01; (3) creation-time feature engineering, UAE calendar clock construction, and past-only team queue computation; (4) baseline benchmarking, 5-fold expanding-window cross-validation (CV), and hyperparameter tuning strictly on \texttt{train\_data}; and (5) one-shot evaluation on the held-out \texttt{test\_data} set. Fig.~\ref{fig:methodology_pipeline} illustrates the end-to-end workflow and highlights where target-dependent steps are isolated inside training folds.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/FinalMethod.pdf}
+    \caption{End-to-end chronological and anti-leakage modeling pipeline across five stages, isolating encoding, scaling, threshold fitting, and hyperparameter tuning strictly inside training folds.}
+    \label{fig:methodology_pipeline}
+\end{figure}
+
+Strict anti-leakage controls were applied throughout the pipeline. First, all exploratory target analyses, one-hot encoders, per-service Q3 delay thresholds, team median workload ratios, hyperparameter selections, and probability threshold calibrations were fitted exclusively inside each training fold or on \texttt{train\_data}. Second, post-submission fields (specifically \texttt{Actual Case Resolve Date}, \texttt{Resolution\_Days}, and working-time target clocks) were excluded from all predictor matrices via an explicit assertion check. Third, the random seed was fixed at 42 (\texttt{SEED = 42}) for reproducible sampling and model fitting.
+
+\subsection{Feature Engineering and UAE Calendar Clocks}
+\label{subsec:meth_features}
+
+All input features were derived strictly from information observable at the moment a request is submitted (\texttt{Created On} and the three categorical attributes \texttt{Service}, \texttt{Team}, and \texttt{Channel}):
+
+\begin{itemize}
+    \item \textbf{Temporal and UAE calendar features.} A reusable row-level helper extracted fractional submission hour (\texttt{Created\_Hour}, preserving half-hour cutoffs such as 07:30), day of week (\texttt{Created\_DayOfWeek}, coded 0 = Monday through 6 = Sunday), calendar month (\texttt{Created\_Month}), weekend status (\texttt{Is\_Weekend}, Saturday and Sunday), UAE public holidays (\texttt{Is\_UAE\_Holiday}) via the \texttt{holidays.AE} library (v0.109), and Ramadan (\texttt{Is\_Ramadan}, Hijri month 9) via \texttt{hijridate}.
+    \item \textbf{Off-hours indicator.} To avoid overlap with weekends and public holidays, \texttt{Is\_After\_Hours} was defined strictly on non-weekend, non-holiday weekdays outside the official UAE federal schedule (Monday to Thursday, 07:30 to 15:30; Friday, 07:30 to 12:00). On \texttt{train\_data}, this flagged 2,651 requests (12.87\%) with zero overlap against \texttt{Is\_Weekend} (478; 2.32\%) or \texttt{Is\_UAE\_Holiday} (30; 0.15\%).
+    \item \textbf{Alternative duration clocks (RQ2).} To distinguish active processing slowdowns from closed-office waiting time, two secondary duration clocks were constructed alongside calendar \texttt{Resolution\_Days}: \texttt{Working\_Days} (24-hour business days excluding UAE weekends and public holidays) and \texttt{Federal\_Work\_Hours} (exact federal shift hours: 8.0 hours Monday to Thursday, 4.5 hours Friday, and 0 hours on weekends and holidays). Standard shift hours were applied year-round as a baseline clock, while shortened Ramadan hours are noted as a limitation.
+    \item \textbf{Past-only open team queue workload.} \texttt{Team\_Active\_Open\_Tickets} counts how many earlier requests assigned to the same \texttt{Team} were created strictly before and resolved strictly after a new request's \texttt{Created On} timestamp. When scoring \texttt{test\_data}, \texttt{train\_data} was passed as read-only history so carry-over backlog remained accurate without exposing future outcomes. A brute-force check on five randomly selected training rows confirmed exact equality between the vectorized ledger implementation and direct timestamp filtering. For CatBoost (RQ3), team congestion was additionally expressed as \texttt{Team\_Load\_Ratio}, normalized strictly by training-fold team medians.
+\end{itemize}
+
+\subsection{Validation Strategy and Target Definitions}
+\label{subsec:meth_validation}
+
+Model selection and diagnostic checks used 5-fold expanding-window \texttt{TimeSeriesSplit} strictly on the timestamp-sorted \texttt{train\_data} (20,605 requests). Every validation fold was fixed at 3,434 requests, while the training window expanded progressively from 3,435 rows (Fold 1: 2023-01-30 to 2024-11-08) to 17,171 rows (Fold 5: 2023-01-30 to 2025-12-12). Across folds, validation spans ranged from 77 days (Fold 5, 44.60 rows/day) to 107 days (Fold 3, 32.09 rows/day).
+
+For continuous duration prediction (RQ1 and RQ2), models were trained on the variance-stabilized target $z = \log(1 + \text{Resolution\_Days})$, and predictions were back-transformed to non-negative calendar days using $\hat{y} = \max(0, \exp(\hat{z}) - 1)$ before computing error metrics on the original day scale. For relative delay detection (RQ3), the binary label \texttt{Relative\_Delay} was set to 1 whenever a request's \texttt{Resolution\_Days} exceeded its service's 75th-percentile (Q3) threshold computed strictly on the corresponding training fold (or full \texttt{train\_data} for final testing), and 0 otherwise. Using Q3 rather than the median focuses triage on the slowest quartile of each service category while avoiding service-speed confounding.
+
+\subsection{Models, Baselines, and Hyperparameter Tuning}
+\label{subsec:meth_models}
+
+For RQ1, three regression models were evaluated against two non-parametric baselines: \textit{Global Median} (single training-fold median), \textit{Per-Service Median} (training-fold median per \texttt{Service}), \textit{OLS Log-Linear} (ordinary least squares on one-hot encoded categoricals and numeric features), \textit{Ridge Log-Linear} (L2-regularized linear regression), and \textit{Random Forest Regressor} (with fold-safe one-hot encoding for \texttt{Service}, \texttt{Team}, and \texttt{Channel} and unscaled numeric predictors).
+
+For RQ3, a \textit{CatBoostClassifier} was compared against a \textit{Majority-Class} baseline (\texttt{DummyClassifier}) that always predicts class 0 (establishing a reference floor of F1 = 0.0000, Balanced Accuracy = 0.5000, and ROC-AUC = 0.5000). To ensure fast, deterministic CPU execution and avoid noisy online target statistics on rare services, CatBoost used \texttt{boosting\_type="Plain"}, \texttt{one\_hot\_max\_size=50} (natively one-hot encoding all 32 services, 11 teams, and 4 channels), \texttt{max\_ctr\_complexity=1}, and \texttt{thread\_count=4}. Table~\ref{tab:tuning_grid} summarizes the candidate search spaces, selection criteria, and frozen configurations selected via 5-fold expanding-window CV.
+
+\begin{table}[H]
+\centering
+\caption{Hyperparameter search spaces and selected configurations from 5-fold expanding-window CV on \texttt{train\_data}.}
+\label{tab:tuning_grid}
+\renewcommand{\arraystretch}{1.18}
+\setlength{\tabcolsep}{4pt}
+\resizebox{\textwidth}{!}{%
+\scriptsize
+\begin{tabular}{@{}
+  >{\raggedright\arraybackslash}p{0.18\textwidth}
+  >{\raggedright\arraybackslash}p{0.34\textwidth}
+  >{\raggedright\arraybackslash}p{0.27\textwidth}
+  >{\raggedright\arraybackslash}p{0.16\textwidth}
+@{}}
+\toprule
+\textbf{Model} & \textbf{Search Space Tested} & \textbf{Selected Configuration} & \textbf{Selection Metric} \\
+\midrule
+Ridge Log-Linear (RQ1; 7 configs) & $\alpha \in \{0.01, 0.1, 1.0, 10, 50, 100, 500\}$ & $\alpha = 0.1$ & Lowest mean CV MAE \\
+Random Forest (RQ1; 12 configs) & \texttt{n\_estimators} $\in \{200, 300\}$; \texttt{max\_depth} $\in \{6, 8, 12, \text{None}\}$; \texttt{min\_samples\_leaf} $\in \{2, 10, 25, 50, 60\}$; \texttt{max\_features} $\in \{\text{sqrt}, 0.5, 0.7\}$ & \texttt{n\_estimators}=200, \texttt{max\_depth}=None, \texttt{min\_samples\_leaf}=25, \texttt{max\_features}=\texttt{'sqrt'} & Lowest mean CV MAE \\
+CatBoost Classifier (RQ3; 8 configs) & \texttt{iterations} $\in \{400, 600, 750\}$; \texttt{depth} $\in \{4, 5, 6, 7\}$; \texttt{lr} $\in \{0.025, 0.03\}$; \texttt{l2\_leaf\_reg} $\in \{10, 12, 15, 18\}$; \texttt{auto\_class\_weights} $\in \{\text{None}, \text{SqrtBalanced}, \text{Balanced}\}$ & \texttt{iterations}=400, \texttt{depth}=4, \texttt{lr}=0.03, \texttt{l2\_leaf\_reg}=10, \texttt{random\_strength}=2, \texttt{weights}=None & Highest mean CV PR-AUC \\
+\bottomrule
+\end{tabular}%
+}
+\par\vspace{3pt}
+{\raggedright\scriptsize\textit{Note:} Training-fold scores were tracked alongside validation scores for every candidate to monitor underfitting and overfitting. All winning configurations and the CV-calibrated CatBoost threshold ($t = 0.29$, compared against default $t = 0.50$) were frozen prior to held-out evaluation.\par}
+\end{table}
+
+\section{Experimental Setup}
+\label{sec:exp_setup}
+
+\subsection{Evaluation Protocol and Random Seeds}
+\label{subsec:exp_protocol}
+
+All experiments were executed under the chronological split (20,605 training records before 2026-03-01; 7,231 held-out test records from 2026-03-01 to 2026-08-31) illustrated in Fig.~\ref{fig:methodology_pipeline}. Learned preprocessing steps, one-hot encoders, per-service Q3 delay thresholds, \texttt{Team\_Load\_Ratio} medians, hyperparameter selections, and probability threshold calibrations were fitted exclusively inside \texttt{train\_data} ($n = 20,605$) using 5-fold expanding-window cross-validation (\texttt{TimeSeriesSplit}, 3,434 validation rows per fold). Winning configurations were refitted on the full training set and evaluated once on the locked \texttt{test\_data} set ($n = 7,231$). To ensure reproducibility across stochastic models and resampling procedures, the global random seed was fixed at 42 (\texttt{SEED = 42}).
+
+\subsection{Evaluation Metrics and Problem Fit}
+\label{subsec:exp_metrics}
+
+Metrics were selected to match the distributional properties and operational goals of each research question:
+
+\begin{itemize}
+    \item \textbf{RQ1 (Duration Regression):} Because resolution time is strongly right-skewed (skewness $= 9.23$) and extreme tail cases were retained in \texttt{test\_data}, models trained on $\log(1 + \text{days})$ were evaluated primarily on back-transformed Mean Absolute Error (MAE, in calendar days), which reflects typical prediction error without being dominated by multi-hundred-day backlogs. Root Mean Squared Error (RMSE, in days), raw-scale $R^2$, and log-scale $R^2_{\log1p}$ were reported alongside MAE to quantify tail sensitivity and explained variance. Non-parametric paired percentile bootstrap confidence intervals (95\% CI, 1,000 resamples) were computed for key held-out test comparisons.
+    \item \textbf{RQ2 (Calendar Clocks and Ablation):} Timing comparisons across \texttt{Resolution\_Days}, \texttt{Working\_Days}, and \texttt{Federal\_Work\_Hours} examine medians, mean calendar durations, and delay rates across submission regimes, days of week, and Ramadan periods. Nested feature-group ablation (G0 to G5, progressing from routing metadata through calendar flags to past-only queue workload) used MAE, RMSE, $R^2$, and $R^2_{\log1p}$ for regression and PR-AUC, ROC-AUC, F1, and Balanced Accuracy for classification.
+    \item \textbf{RQ3 (Relative Delay Classification):} Under class imbalance in training (25.01\% delayed) and upward drift in test data (40.71\% delayed), raw accuracy masks minority-class failure. CatBoost ($t = 0.50$ and $t = 0.29$) and the Majority-Class baseline were therefore evaluated using F1-score, Balanced Accuracy (BAcc), ROC-AUC, and PR-AUC.
+\end{itemize}
+
+\subsection{Hardware, Software Environment, and Reproducibility}
+\label{subsec:exp_repro}
+
+All experiments were run locally on a Windows 11 workstation equipped with an Intel Core Ultra 7 255H processor (16 cores) and 32.0 GB of RAM using Python 3.14.6 across sequential Jupyter notebooks (\texttt{jupyter} 1.1.1). The exact package versions used in the environment were \texttt{pandas} 3.0.3, \texttt{numpy} 2.4.6, \texttt{matplotlib} 3.11.0, \texttt{scipy} 1.18.0, \texttt{scikit-learn} 1.9.0, \texttt{catboost} 1.2.10, \texttt{holidays} 0.109, \texttt{hijridate} 2.6.0, \texttt{openpyxl} 3.1.5, and \texttt{pyarrow} 23.0.1. Empirical figures were generated programmatically at 300 dpi from the final notebook outputs. The complete source code, notebook sequence, and \texttt{requirements.txt} file are provided via the repository link in the Data and Code Availability statement.
+
+\section{Results}
+\label{sec:results}
+
+This section reports the empirical outcomes of all cross-validation, held-out test, calendar-regime, and ablation experiments on the chronologically split FAHR dataset (20,605 training requests and 7,231 held-out test requests beginning 2026-03-01). Findings are presented descriptively; interpretation, error analysis, and limitations follow in Section 7.
+
+\subsection{RQ1: Continuous Duration Regression Performance}
+\label{subsec:res_rq1}
+
+Panel A of Table~\ref{tab:main_comparison} summarizes the 5-fold expanding-window CV scores (mean $\pm$ SD) and held-out test results for all continuous resolution-time regressors. Inside CV, the Global Median baseline yields a mean MAE of $7.0311 \pm 2.1179$ days (RMSE $26.3833 \pm 11.5057$ days, $R^{2} = -0.0675 \pm 0.0217$, $R^{2}_{\log 1p} = -0.1470 \pm 0.0869$). Conditioning on service identity in the Per-Service Median baseline reduces CV RMSE to $25.6690 \pm 12.3014$ days and lifts CV $R^{2}_{\log 1p}$ to $0.1054 \pm 0.1551$. Among trained models, the tuned Random Forest Regressor achieves the lowest mean CV MAE ($6.8165 \pm 2.2160$ days), lowest CV RMSE ($25.4792 \pm 11.4877$ days), and highest CV $R^{2}_{\log 1p}$ ($0.1730 \pm 0.0935$). By contrast, OLS and Ridge ($\alpha = 0.1$) Log-Linear models produce higher CV errors (Ridge CV MAE $8.8505 \pm 5.2509$ days, CV $R^{2}_{\log 1p} = -0.2701 \pm 0.5547$) with wider fold-to-fold variance.
+
+On the held-out test set ($n = 7{,}231$), this ranking reverses. Ridge Log-Linear ($\alpha = 0.1$) achieves the lowest test MAE ($2.7891$ days), lowest test RMSE ($6.3535$ days), highest test $R^{2}$ ($0.1617$), and highest test $R^{2}_{\log 1p}$ ($0.1278$), followed almost identically by OLS Log-Linear (MAE $2.7895$ days, RMSE $6.3535$ days, $R^{2} = 0.1617$, $R^{2}_{\log 1p} = 0.1276$). The tuned Random Forest records a test MAE of $2.9070$ days, RMSE of $6.5963$ days, $R^{2}$ of $0.0964$, and $R^{2}_{\log 1p}$ of $0.0942$. The Per-Service Median baseline posts a test MAE of $2.9837$ days, RMSE of $6.5247$ days, $R^{2}$ of $0.1159$, and $R^{2}_{\log 1p}$ of $-0.1774$, while the Global Median posts the highest test MAE ($3.0873$ days) and RMSE ($7.3619$ days). Paired percentile bootstrap tests (1,000 resamples) confirm that all three pairwise MAE differences exclude zero: Ridge minus Per-Service Median is $-0.1945$ days (95\% CI $[-0.2291, -0.1601]$), Random Forest minus Per-Service Median is $-0.0766$ days (95\% CI $[-0.1270, -0.0230]$), and Random Forest minus Ridge is $+0.1179$ days (95\% CI $[+0.0887, +0.1500]$). Fig.~\ref{fig:rq1_diagnostics} displays the held-out test predicted-versus-actual alignment and residual diagnostics for RQ1.
+
+\begin{table}[htbp]
+\centering
+\caption{Main 5-fold expanding-window CV (mean $\pm$ SD) and held-out test performance (2026-03-01 onward, $n = 7{,}231$) for continuous resolution-time regression (RQ1, Panel A, back-transformed to days) and relative-delay classification (RQ3, Panel B, fold-safe per-service Q3 threshold).}
+\label{tab:main_comparison}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccccc}
+\toprule
+\multicolumn{9}{l}{\textbf{Panel A: RQ1 Continuous Resolution-Time Regression (Original Days and $\log(1+y)$ Scale)}} \\
+\midrule
+Model & CV MAE & Test MAE & CV RMSE & Test RMSE & CV $R^2$ & Test $R^2$ & CV $R^2_{\log 1p}$ & Test $R^2_{\log 1p}$ \\
+\midrule
+Global Median & $7.0311 \pm 2.1179$ & $3.0873$ & $26.3833 \pm 11.5057$ & $7.3619$ & $-0.0675 \pm 0.0217$ & $-0.1255$ & $-0.1470 \pm 0.0869$ & $-0.1804$ \\
+Per-Service Median & $7.0230 \pm 2.3458$ & $2.9837$ & $25.6690 \pm 12.3014$ & $6.5247$ & $0.0250 \pm 0.1046$ & $0.1159$ & $0.1054 \pm 0.1551$ & $-0.1774$ \\
+OLS Log-Linear & $8.8509 \pm 5.2497$ & $2.7895$ & $29.0514 \pm 15.5449$ & $6.3535$ & $-0.2861 \pm 0.7160$ & $0.1617$ & $-0.2706 \pm 0.5548$ & $0.1276$ \\
+Ridge Log-Linear ($\alpha=0.1$) & $8.8505 \pm 5.2509$ & $\mathbf{2.7891}$ & $29.0390 \pm 15.5279$ & $\mathbf{6.3535}$ & $-0.2847 \pm 0.7132$ & $\mathbf{0.1617}$ & $-0.2701 \pm 0.5547$ & $\mathbf{0.1278}$ \\
+Tuned Random Forest (OHE) & $\mathbf{6.8165 \pm 2.2160}$ & $2.9070$ & $\mathbf{25.4792 \pm 11.4877}$ & $6.5963$ & $0.0166 \pm 0.0296$ & $0.0964$ & $\mathbf{0.1730 \pm 0.0935}$ & $0.0942$ \\
+\midrule
+\multicolumn{9}{l}{\textbf{Panel B: RQ3 Relative-Delay Classification (Test Prevalence $= 0.4071$, CV Val Prevalence $= 0.2946 \pm 0.0548$)}} \\
+\midrule
+Model & CV Pred. Pos. & Test Pred. Pos. & CV F1 & Test F1 & CV BAcc & Test BAcc & CV ROC-AUC & Test ROC-AUC (PR-AUC) \\
+\midrule
+Majority Class (Fold-Safe Q3) & $0.0000 \pm 0.0000$ & $0.0000$ & $0.0000 \pm 0.0000$ & $0.0000$ & $0.5000 \pm 0.0000$ & $0.5000$ & $0.5000 \pm 0.0000$ & $0.5000\ (0.4071)$ \\
+CatBoost (default $t=0.50$) & $0.1157 \pm 0.1023$ & $0.4295$ & $0.2211 \pm 0.1120$ & $0.5980$ & $0.5412 \pm 0.0156$ & $\mathbf{0.6560}$ & $0.6031 \pm 0.0283$ & $\mathbf{0.7033}\ (\mathbf{0.5730})$ \\
+CatBoost (calibrated $t=0.29$) & $0.3884 \pm 0.2688$ & $0.7155$ & $\mathbf{0.3919 \pm 0.1323}$ & $\mathbf{0.6339}$ & $\mathbf{0.5666 \pm 0.0245}$ & $0.6336$ & $0.6031 \pm 0.0283$ & $\mathbf{0.7033}\ (\mathbf{0.5730})$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fig14_rq1_test_diagnostics.png}
+\caption{Held-out test diagnostic plots for RQ1 continuous resolution-time prediction ($n = 7{,}231$), comparing actual versus predicted durations and residual behavior across the retained right-tailed requests.}
+\label{fig:rq1_diagnostics}
+\end{figure}
+
+\subsection{RQ2: UAE Calendar Clocks, Nested Ablation, and Feature Importance}
+\label{subsec:res_rq2}
+
+Fig.~\ref{fig:rq2_clocks} visualizes held-out test resolution durations across the three clocks: calendar days, UAE working days (excluding weekends and public holidays), and federal working hours (Monday to Thursday 07:30 to 15:30, Friday 07:30 to 12:00). Across submission regimes, Regular Working Hours tickets ($n = 5{,}495$) exhibit a median calendar duration of $1.8236$ days, median working duration of $1.1283$ days ($9.5717$ federal hours), and delay rate of $0.3904$. Weekday After-Hours submissions ($n = 1{,}197$) record a median calendar duration of $2.7127$ days, median working duration of $1.5167$ days ($9.3328$ federal hours), and the highest regime delay rate ($0.4912$). Weekend (Sat to Sun) submissions ($n = 508$) show a median calendar duration of $1.8175$ days, median working duration of $0.5342$ days ($5.3217$ federal hours), and delay rate of $0.4016$. UAE Public Holiday submissions ($n = 31$) exhibit the longest median calendar duration ($2.7900$ days) alongside the shortest median working duration ($0.4271$ days; $2.7508$ federal hours) and lowest delay rate ($0.2258$).
+
+Across days of the week, Friday submissions ($n = 696$) display the longest median calendar duration ($2.8877$ days), longest mean calendar duration ($4.3654$ days), and highest delay rate ($0.4483$), yet drop to a median of $0.8814$ working days and $3.4106$ federal working hours. Conversely, Tuesday submissions ($n = 1{,}748$) record the highest median working days ($2.0185$) and federal working hours ($16.3493$), while Monday ($n = 1{,}694$), Wednesday ($n = 1{,}400$), and Thursday ($n = 1{,}169$) show median working durations of $1.6193$, $1.7665$, and $0.9769$ days, respectively. Saturday ($n = 106$) and Sunday ($n = 418$) exhibit median working durations of $0.4801$ and $0.5683$ days. For the Ramadan sub-analysis, Ramadan requests ($n = 2{,}508$) exhibit longer durations across all three clocks compared with non-Ramadan requests ($n = 4{,}723$): median calendar days of $4.1852$ versus $0.9963$, median working days of $2.9278$ versus $0.9203$, median federal hours of $20.4057$ versus $6.0703$, and delay rates of $0.6539$ versus $0.2761$.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fig15_rq2_test_clocks_and_dow.png}
+\caption{Held-out test resolution durations ($n = 7{,}231$) stratified by day of week and UAE submission regime across three clocks: raw calendar days, UAE working days (excluding weekends and public holidays), and federal working hours.}
+\label{fig:rq2_clocks}
+\end{figure}
+
+Table~\ref{tab:ablation} reports the nested feature ablation across feature groups G0 through G5 on the held-out test set for both RQ2 regressors (Ridge and Random Forest) and the RQ3 diagnostic classifier (CatBoost). For Ridge regression, adding Day and Hour (G1) lowers test $R^{2}_{\log 1p}$ by $-0.0111$ relative to G0 Routing Only ($0.0153 \to 0.0042$), and adding Policy Off-Hours (G2) remains below G0 ($0.0052$). Adding UAE Calendar Flags (G3) raises $R^{2}_{\log 1p}$ to $0.0209$ ($\Delta = +0.0056$), while isolating Month (G4) yields $0.0194$. The largest single gain occurs at G5 (+ Queue Workload), where test $R^{2}_{\log 1p}$ increases by $+0.1125$ over G0 (to $0.1278$) and MAE drops by $5.07\%$ ($2.9381 \to 2.7891$ days). For Random Forest, G1 through G4 produce incremental MAE reductions of $0.76\%$ to $1.24\%$ over G0 ($2.9417 \to 2.9051$ days), and G5 raises test $R^{2}_{\log 1p}$ to $0.0942$ ($\Delta = +0.0494$). Comparing CV against test splits at G5 highlights a sharp divergence for Ridge: CV $R^{2}_{\log 1p}$ drops from $0.2119$ (G0) to $-0.2701$ (G5), whereas test $R^{2}_{\log 1p}$ rises from $0.0153$ (G0) to $0.1278$ (G5).
+
+In the RQ3 CatBoost ablation, G0 Routing Only (3 features) achieves PR-AUC $= 0.5275$ and ROC-AUC $= 0.6553$. Adding Day and Hour (G1) reduces PR-AUC to $0.4246$ ($\Delta = -0.1029$) and ROC-AUC to $0.4434$ ($\Delta = -0.2119$). Groups G2 through G4 remain depressed (ROC-AUC between $0.4208$ and $0.4549$; PR-AUC between $0.4173$ and $0.4304$). Adding queue workload at G5 restores and surpasses G0 performance, reaching PR-AUC $= 0.5730$ ($\Delta = +0.0455$) and ROC-AUC $= 0.7033$ ($\Delta = +0.0480$).
+
+\begin{table}[htbp]
+\centering
+\caption{Nested feature-group ablation (G0 to G5) on the held-out test set ($n = 7{,}231$) for Ridge and Random Forest regression (RQ2) and diagnostic CatBoost classification (RQ3). Deltas are computed relative to G0: Routing Only.}
+\label{tab:ablation}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrrrr}
+\toprule
+Model & Feature Group & $p$ & Primary Metric 1 & $\Delta$ vs. G0 & Primary Metric 2 & $\Delta$ vs. G0 & Secondary 1 & Secondary 2 \\
+\midrule
+\multicolumn{9}{l}{\textbf{Panel A: RQ2 Continuous Regression} (Metric 1: $R^2_{\log 1p}$; Metric 2: MAE (d); Sec. 1: RMSE (d); Sec. 2: $R^2$)} \\
+\midrule
+Ridge & G0: Routing Only & 3 & 0.0153 & 0.0000 & 2.9381 & 0.00\% & 6.4442 & 0.1376 \\
+Ridge & G1: + Day \& Hour & 5 & 0.0042 & $-0.0111$ & 2.9408 & $+0.09\%$ & 6.4208 & 0.1438 \\
+Ridge & G2: + Policy Off-Hours & 6 & 0.0052 & $-0.0101$ & 2.9389 & $+0.03\%$ & 6.4144 & 0.1455 \\
+Ridge & G3: + UAE Calendar Flags & 9 & 0.0209 & $+0.0056$ & 2.9199 & $-0.62\%$ & 6.4136 & 0.1457 \\
+Ridge & G4: + Month (Isolated) & 10 & 0.0194 & $+0.0041$ & 2.9220 & $-0.55\%$ & 6.4098 & 0.1468 \\
+Ridge & G5: + Queue Workload (Full) & 11 & \textbf{0.1278} & \textbf{+0.1125} & \textbf{2.7891} & \textbf{$-5.07\%$} & \textbf{6.3535} & \textbf{0.1617} \\
+\midrule
+RF & G0: Routing Only & 3 & 0.0448 & 0.0000 & 2.9417 & 0.00\% & 6.6713 & 0.0757 \\
+RF & G1: + Day \& Hour & 5 & 0.0529 & $+0.0081$ & 2.9181 & $-0.80\%$ & 6.6562 & 0.0799 \\
+RF & G2: + Policy Off-Hours & 6 & 0.0435 & $-0.0013$ & 2.9193 & $-0.76\%$ & 6.6323 & 0.0865 \\
+RF & G3: + UAE Calendar Flags & 9 & 0.0522 & $+0.0074$ & 2.9153 & $-0.90\%$ & 6.6246 & 0.0886 \\
+RF & G4: + Month (Isolated) & 10 & 0.0614 & $+0.0165$ & \textbf{2.9051} & \textbf{$-1.24\%$} & 6.6075 & 0.0933 \\
+RF & G5: + Queue Workload (Full) & 11 & \textbf{0.0942} & \textbf{+0.0494} & 2.9070 & $-1.18\%$ & \textbf{6.5963} & \textbf{0.0964} \\
+\midrule
+\multicolumn{9}{l}{\textbf{Panel B: RQ3 Classification Diagnostic} (Metric 1: PR-AUC; Metric 2: ROC-AUC; Sec. 1: F1 at $t=0.29$; Sec. 2: BAcc at $t=0.29$)} \\
+\midrule
+CatBoost & G0: Routing Only & 3 & 0.5275 & 0.0000 & 0.6553 & 0.0000 & 0.5803 & \textbf{0.6405} \\
+CatBoost & G1: + Day \& Hour & 5 & 0.4246 & $-0.1029$ & 0.4434 & $-0.2119$ & 0.2371 & 0.5212 \\
+CatBoost & G2: + Policy Off-Hours & 6 & 0.4304 & $-0.0971$ & 0.4549 & $-0.2004$ & 0.2376 & 0.5214 \\
+CatBoost & G3: + UAE Calendar Flags & 9 & 0.4173 & $-0.1102$ & 0.4208 & $-0.2344$ & 0.2540 & 0.5205 \\
+CatBoost & G4: + Month (Isolated) & 10 & 0.4208 & $-0.1067$ & 0.4256 & $-0.2296$ & 0.2772 & 0.5165 \\
+CatBoost & G5: + Queue Workload (Full) & 12 & \textbf{0.5730} & \textbf{+0.0455} & \textbf{0.7033} & \textbf{+0.0480} & \textbf{0.6339} & 0.6336 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Fig.~\ref{fig:feature_importance} compares feature-importance distributions across the tuned Random Forest (RQ1) and CatBoost (RQ3) models. In Random Forest, impurity importance concentrates on service indicators (led by \texttt{cat\_Service\_Core-HR} at $0.1563$) and \texttt{Team\_Active\_Open\_Tickets} ($0.1268$), followed by \texttt{Team} and \texttt{Channel}. In CatBoost, importance is distributed more evenly across \texttt{Created\_DayOfWeek}, \texttt{Service}, \texttt{Team\_Active\_Open\_Tickets}, \texttt{Channel}, \texttt{Team\_Load\_Ratio}, \texttt{Team}, \texttt{Created\_Hour}, and \texttt{Created\_Month}, while \texttt{Is\_UAE\_Holiday} lies near zero in both models.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fig17_feature_importance_comparison.png}
+\caption{Side-by-side comparison of feature importance rankings for the tuned Random Forest regressor (RQ1, impurity-based importance) and the tuned CatBoost classifier (RQ3, prediction-values-change importance), highlighting the dominant role of service identity and queue-load features relative to calendar indicators.}
+\label{fig:feature_importance}
+\end{figure}
+
+\subsection{RQ3: Relative Delay Classification and Error Breakdown}
+\label{subsec:res_rq3}
+
+Using training-only per-service Q3 thresholds, the fold-safe delay prevalence averages $0.2505 \pm 0.0004$ across training folds and $0.2946 \pm 0.0548$ across validation folds, rising to $0.4071$ ($2{,}944 / 7{,}231$) on the held-out test set. As reported in Panel B of Table~\ref{tab:main_comparison}, the Majority-Class baseline predicts zero positives across all splits, yielding F1 $= 0.0000$, Balanced Accuracy $= 0.5000$, ROC-AUC $= 0.5000$, and PR-AUC equal to class prevalence ($0.2946 \pm 0.0548$ CV; $0.4071$ test).
+
+The tuned CatBoost classifier reaches a 5-fold CV ROC-AUC of $0.6031 \pm 0.0283$ and PR-AUC of $0.3953 \pm 0.0618$. On the held-out test set, CatBoost produces a ROC-AUC of $0.7033$ (95\% CI $[0.6912, 0.7153]$) and a PR-AUC of $0.5730$ (95\% CI $[0.5548, 0.5926]$). At the default threshold ($t = 0.50$), the model flags $42.95\%$ of requests and achieves F1 $= 0.5980$ and Balanced Accuracy $= 0.6560$. At the frozen CV-calibrated threshold ($t = 0.29$), the predicted positive rate rises to $71.55\%$ ($5{,}174 / 7{,}231$), yielding F1 $= 0.6339$ (95\% CI $[0.6220, 0.6461]$), Balanced Accuracy $= 0.6336$ (95\% CI $[0.6248, 0.6425]$), precision $= 0.4973$, and recall $= 0.8740$. The confusion matrix at $t = 0.29$ comprises $\text{TP} = 2{,}573$ (mean predicted probability $0.5601$), $\text{FP} = 2{,}601$ (actual median $0.5418$ days; mean probability $0.5038$), $\text{TN} = 1{,}686$ (actual median $0.7402$ days; mean probability $0.2175$), and $\text{FN} = 371$ (actual median $5.9546$ days; mean probability $0.2214$). Fig.~\ref{fig:rq3_test_eval} displays the confusion matrix, ROC curve, and precision--recall curve.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fig16_rq3_test_evaluation.png}
+\caption{Held-out test evaluation of the tuned CatBoost classifier for RQ3 relative-delay prediction ($n = 7{,}231$, test delay prevalence $0.4071$), showing the confusion matrix at the CV-calibrated threshold ($t = 0.29$; TP $= 2{,}573$, FP $= 2{,}601$, TN $= 1{,}686$, FN $= 371$), the ROC curve (AUC $= 0.7033$), and the precision--recall curve (AP $= 0.5730$).}
+\label{fig:rq3_test_eval}
+\end{figure}
+
+Monthly test error stratification shows pronounced volume and delay-rate concentration in March 2026 ($n = 2{,}884$, actual median $4.1657$ days, actual delay rate $0.6058$, CatBoost predicted flag rate $0.8291$, RF MAE $2.7792$ days vs.\ Per-Service Median MAE $3.1238$ days). From April through August 2026, monthly actual delay rates range between $0.2494$ (May, $n = 838$) and $0.3023$ (July, $n = 903$), while RF MAE ranges from $2.6480$ days (June, $n = 1{,}009$) to $3.4888$ days (April, $n = 1{,}022$). By service, \textit{Support for Jahiz Platform} accounts for $3{,}108$ test tickets (actual median $3.6823$ days, delay rate $0.5689$, RF MAE $2.0772$ vs.\ Per-Service Median $2.4370$ days). The highest RF errors occur on \textit{Performance Management System} ($n = 93$, MAE $6.0394$ days) and \textit{Core-HR} ($n = 536$, MAE $5.6570$ days). Extended CV ablation curves and threshold sensitivity plots (\texttt{fig10} to \texttt{fig13} and \texttt{fig18}) are archived in the project repository.
+
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Interpretation of Findings for RQ1, RQ2, and RQ3}
+\label{subsec:disc_rqs}
+
+Evaluating the models under chronological validation reveals important patterns across all three research questions. For RQ1, the central finding is the ranking reversal between cross-validation and held-out testing (Table~\ref{tab:main_comparison}, Panel~A). Inside 5-fold expanding-window CV on \texttt{train\_data}, tuned Random Forest achieved the lowest mean MAE, whereas OLS and Ridge Log-Linear ($\alpha = 0.1$) showed much higher fold-to-fold variance. On the held-out test set ($n = 7{,}231$), however, Ridge Log-Linear outperformed every alternative, beating Per-Service Median by $0.19$ days (95\% CI $[-0.23, -0.16]$) and Random Forest by $0.12$ days (95\% CI $[+0.09, +0.15]$; see Fig.~\ref{fig:rq1_diagnostics}). On sparse, right-skewed operational logs, a regularized additive model on $\log(1+\text{days})$ generalizes more reliably across shifting workload regimes than a tree ensemble, though the modest $R^2$ ($0.16$) confirms that submission-time metadata leaves substantial case-level variance unexplained.
+
+For RQ2, separating calendar days from UAE working days and federal working hours clarifies the source of apparent timing penalties (Fig.~\ref{fig:rq2_clocks}). On the calendar clock, Friday and UAE Public Holiday tickets appear slower than regular weekday submissions. Once closed-office hours are removed, active processing medians fall sharply (below one working day on both Fridays and holidays), showing that raw penalties primarily reflect office closure rather than slower staff execution. Weekday After-Hours submissions remain slower on working days, and Ramadan tickets take longer across all three clocks. In the nested ablation (Table~\ref{tab:ablation}), calendar flags alone add weak or negative out-of-sample signal (notably depressing CatBoost PR-AUC across G1 to G4). Adding past-only open team queue workload at G5 drives the decisive gain across Ridge, Random Forest, and CatBoost.
+
+For RQ3, CatBoost clearly beats the Majority-Class floor on both ROC-AUC and PR-AUC (Table~\ref{tab:main_comparison}, Panel~B), confirming useful ranking signal during a volume surge. However, the threshold comparison highlights a drift trade-off. Because delay prevalence shifted upward from training ($25.01\%$) to testing ($40.71\%$), the frozen CV-calibrated threshold ($t = 0.29$) became overly aggressive, flagging over $71\%$ of test requests and trading lower Balanced Accuracy for higher F1 compared with $t = 0.50$. Thus, $t = 0.50$ suits capacity-constrained screening, while $t = 0.29$ suits high-recall early warning.
+
+\subsection{Comparison with Related Work}
+\label{subsec:disc_rw}
+
+Compared with Table~\ref{tab:related_work}, these findings challenge the assumption that complex tree ensembles automatically outperform linear models in ticket duration prediction. Prior IT benchmarks \cite{yildiz2022it,tong2024performance,haw2022improving} favored Random Forest or boosted trees, often using random splits without a Per-Service Median baseline. Here, Per-Service Median alone reaches $2.9837$ days test MAE, allowing Ridge Log-Linear to beat tuned Random Forest under temporal drift. Whereas Zuev et al.\ \cite{zuev2018machine} relied on raw day-of-week flags for SLA breaches, our working-hour clocks and ablation show those indicators largely proxy office closure. Unlike text-based \cite{paramesh2018classifying,revina2020it,alhawari2021machine,chen2018study,hashemi2022automatic} or routing-sequence models \cite{zhang2025inter}, this pipeline operates solely on privacy-sanitized submission-time metadata, echoing the anti-leakage design of Mamedov et al.\ \cite{mamedov2021building}.
+
+\subsection{Error Analysis: Where and Why the Models Fail}
+\label{subsec:disc_error}
+
+Test error stratification (archived in the repository as \texttt{err\_by\_month.csv} and \texttt{err\_by\_service.csv}) reveals three main failure modes. First, temporal drift concentrates in March 2026 ($n = 2{,}884$), when actual delay rate surged above $60\%$ and CatBoost flagged nearly $83\%$ of requests; from April to August 2026, actual delay rates fell back to roughly $25\%$--$30\%$, yet the model kept flagging the majority of incoming tickets. Second, error magnitude tracks service complexity: \textit{Performance Management System} and \textit{Core-HR} record the highest regression errors, while \textit{Support for Jahiz Platform} dominates surge volume, and Random Forest trails the simple Per-Service Median on \textit{Security Clearance for Local or private Entities (not using Bayanati)}. Third, inspecting the confusion matrix at $t = 0.29$ (Fig.~\ref{fig:rq3_test_eval}) shows that false positives resolved quickly (median $0.54$ days) despite moderate predicted risk, while false negatives took nearly six days (median $5.95$ days) despite low predicted risk. These errors stem from unobserved case-level factors such as missing documentation or internal escalations.
+
+\subsection{Threats to Validity and Limitations}
+\label{subsec:disc_limits}
+
+Three validity threats bound these conclusions. For \textit{construct validity}, \texttt{Federal\_Work\_Hours} applies standard year-round shifts without modeling shortened Ramadan hours, likely overstating active processing hours during Ramadan and partially confounding schedule changes with the March 2026 surge; moreover, the open dataset lacks ticket IDs, free text, priority tags, and handoff logs, capping achievable accuracy. For \textit{internal validity}, retaining 219 pre-August 2024 carry-over cases preserves early queue counts but inflates CV RMSE variance ($25$--$29$ days) versus the test set ($6.35$--$7.36$ days), and using a single random seed (\texttt{SEED = 42}) leaves seed-to-seed variance of tree models unmeasured. For \textit{external validity}, results cover one UAE authority over a snapshot ending August 2026 and require recalibration before deployment in other ministries or later periods.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+This study evaluated submission-time prediction of service request resolution durations and relative delays across 27,836 valid resolved requests (20,605 training records; 7,231 held-out test records from March to August 2026) in the UAE FAHR Customer Happiness System using strict chronological validation and leak-free training-only thresholds. Three main findings emerge. First, for continuous duration regression (RQ1), Ridge Log-Linear regression ($\alpha = 0.1$) on $\log(1 + \text{days})$ achieves the lowest held-out test MAE ($2.7891$ days, RMSE $6.3535$ days, $R^2 = 0.1617$), outperforming tuned Random Forest ($2.9070$ days), the Per-Service Median baseline ($2.9837$ days), and the Global Median baseline ($3.0873$ days). Second, decomposing timing effects across calendar days, UAE working days, and federal working hours (RQ2) shows that apparent Friday and public-holiday penalties largely reflect closed-office waiting time rather than slower active processing, while nested feature ablation confirms that past-only open team queue workload, rather than calendar indicators alone, drives the primary out-of-sample predictive gain. Third, for relative delay classification under the March 2026 volume surge (RQ3), CatBoost outperforms the Majority-Class floor (ROC-AUC $0.7033$, PR-AUC $0.5730$ vs.\ prevalence $0.4071$), illustrating a clear operational trade-off between balanced screening at $t = 0.50$ (Balanced Accuracy $0.6560$, F1 $0.5980$) and high-recall early warning at $t = 0.29$ (F1 $0.6339$, Balanced Accuracy $0.6336$).
+
+For public-sector service managers, these findings support three practical actions: benchmark machine learning models against strong per-service baselines before deploying complex ensembles, track working-hour clocks alongside raw calendar durations to separate office closure from team bottlenecks, and monitor live queue workload and delay prevalence so classification thresholds are recalibrated during demand surges. Future work should incorporate shortened Ramadan federal schedules into the working-hour clock, evaluate multi-seed stability and rolling recalibration windows, and enrich submission-time records with priority tiers, anonymized text representations, or internal handoff timestamps when privacy policies permit.
+
+\section*{Data Availability}
+
+The 25 monthly resolved-cases reports analyzed in this study are publicly available from the UAE Federal Authority for Government Human Resources (FAHR) Open Data Portal \cite{fahr2026reports} under the FAHR Open Data Usage Policy \cite{fahr2026policy}. No additional private or restricted data were collected.
+
+\section*{Code Availability}
+
+The complete reproducible source code, sequential Jupyter notebooks (\texttt{01} to \texttt{05}), generated figures (\texttt{fig01} to \texttt{fig18}), result CSV files, and pinned \texttt{requirements.txt} environment specification are publicly available at \url{https://github.com/AlaaAlMahrezi1134/FAHRServicesDataAnalysis}.
+
+\section*{Author Contributions}
+
+\textbf{Alaa Al Mahrezi:} Conceptualization, Data curation, Formal analysis, Methodology, Software, Validation, Visualization, Writing -- original draft, Writing -- review \& editing.
+
+\section*{Declaration of Generative AI Use}
+
+During the preparation of this manuscript, the author used Gemini to assist with code-review organization, LaTeX formatting, and language editing. After using this tool, the author reviewed and edited the content as needed and takes full responsibility for the accuracy, analysis, and final content of the publication.
+
+\section*{Conflict of Interest}
+
+The author declares that there are no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
+\section*{Funding}
+
+This research did not receive any specific grant from funding agencies in the public, commercial, or not-for-profit sectors.
+
+\section*{Acknowledgements}
+
+The author gratefully acknowledges Dr.\ Hamza Zidoum for his guidance, constructive feedback, and detailed recommendations on enhancing this project, particularly regarding chronological validation, baseline benchmarking, calendar-clock decomposition, and leak-free evaluation. The author also acknowledges the UAE Federal Authority for Government Human Resources (FAHR) for making the Customer Happiness System monthly reports publicly accessible through its Open Data Portal.
+
+\bibliographystyle{elsarticle-num}
+\bibliography{cas-refs}
+
+\end{document}
